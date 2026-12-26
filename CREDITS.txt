@@ -1,0 +1,5 @@
+Stockfish.js 17.1 (GPLv3) - source: https://github.com/nmrugg/stockfish.js
+chess.js 0.10.3 (BSD-2-Clause, Jeff Hlywa) - https://github.com/jhlywa/chess.js
+cburnett piece set by Colin M.L. Burnett (BSD/GPL), via chessground
+Opening names: lichess-org/chess-openings (CC0)
+This app is GPLv3. It is not affiliated with chess.com.

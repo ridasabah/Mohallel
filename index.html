@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>محلّل النقلات</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="محلّل النقلات"><meta name="theme-color" content="#1f2226">
+<meta name="claude:search" content="تطبيق لمراجعة مباريات الشطرنج بالعربي، يشبه فكرة Game Review. تلصق PGN أو تسجّل النقلات، ومحرك Stockfish يصنّفها (بريليانت، رائعة، أفضل، خطأ، بلندر) مع الدقة ورسم التقييم. Chess game analyzer.">
+<link rel="stylesheet" href="pieces.css">
+<style>
+:root{--bg:#1f2226;--card:#2b2f35;--card2:#353a42;--tx:#f2f2f0;--mut:#a7adb5;--acc:#6fae4a;--lt:#e9e6d6;--dk:#6e8b57}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--tx);font-family:system-ui,"Segoe UI",Tahoma,sans-serif;font-size:15px;line-height:1.6;padding:10px;max-width:520px;margin:auto}
+button,select,textarea{font:inherit;color:inherit;border:0;border-radius:10px;background:var(--card2)}
+button{padding:9px 12px;cursor:pointer}button:disabled{opacity:.45}
+.big{width:100%;background:var(--acc);color:#fff;font-weight:700;font-size:17px;padding:12px;margin-top:8px}
+.card{background:var(--card);border-radius:14px;padding:12px;margin-top:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>button{flex:1}
+[hidden]{display:none!important}
+bdi.m{direction:ltr;unicode-bidi:isolate;font-weight:700}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>h1{font-size:21px}textarea{width:100%;height:130px;padding:10px;direction:ltr;margin-top:8px;font-family:ui-monospace,monospace;font-size:13px}select{padding:8px}.hint{color:var(--mut);font-size:13px;margin-top:6px}</style>
+<section id="home">
+ <h1>♞ محلّل النقلات</h1>
+ <div class="card">
+  <b>مبارياتي من chess.com</b>
+  <input id="user" placeholder="اسم حسابك" dir="ltr" autocapitalize="off" autocorrect="off" style="width:100%;padding:10px;margin-top:8px;font:inherit;color:inherit;background:var(--card2);border:0;border-radius:10px">
+  <button class="big" id="fetch">اعرض مبارياتي</button>
+  <div class="hint" id="ferr"></div>
+  <details><summary class="hint">إذا ما طلعت القائمة</summary>
+  <div id="links" hidden>
+   <div class="hint">١. اضغط الرابط ونزّل الملف:</div>
+   <div class="row" style="margin-top:4px"><a id="l0" target="_blank" rel="noopener">⬇ هذا الشهر</a><a id="l1" target="_blank" rel="noopener">⬇ الشهر الفات</a></div>
+   <div class="hint">إذا الرابط ما انفتح، انسخه وافتحه بالمتصفح:</div><div id="url" dir="ltr" style="font-size:12px;word-break:break-all;user-select:all;-webkit-user-select:all"></div>
+   <div class="hint">٢. ارجع هنا واختار الملف اللي نزل:</div>
+  </div>
+  <input type="file" id="file" style="max-width:100%;margin-top:6px">
+  </details>
+  <button id="mylist" hidden style="width:100%;margin-top:8px">قائمة مبارياتي</button>
+ </div>
+ <div class="card">
+  <b>الصق المباراة (PGN)</b>
+  <textarea id="pgn" placeholder="1. e4 e5 2. Nf3 Nc6 ..."></textarea>
+  <div class="hint">من chess.com: افتح المباراة ← Share (مشاركة) ← PGN ← Copy، والصقها هنا.</div>
+  <div class="row" style="margin-top:8px"><label>قوة التحليل:</label>
+   <select id="speed"><option value="150000">سريع</option><option value="500000" selected>متوازن</option><option value="1500000">عميق (بطيء)</option></select></div>
+  <button class="big" id="go">★ حلّل المباراة</button>
+  <div class="row" style="margin-top:8px"><button id="sample">مباراة تجريبية</button><button id="manual">سجّل النقلات بإيدك</button><button id="last" hidden>آخر تحليل</button></div>
+  <div class="hint" id="err" style="color:#ff8a80"></div>
+  <div class="hint" id="eng">جاري تشغيل المحرك…</div>
+ </div>
+</section>
+
+<style>#links a{flex:1;text-align:center;background:var(--acc);color:#fff;border-radius:10px;padding:9px;text-decoration:none;font-weight:700}#glist button{display:block;width:100%;text-align:start;margin-top:8px;background:var(--card);border-inline-start:5px solid #777}</style>
+<section id="games" hidden><div class="row"><button id="home3">الرئيسية</button></div><div class="hint" id="gcount"></div><div id="glist"></div><button id="more" style="width:100%;margin-top:8px">عرض أكثر</button></section>
+
+<style>.bar{height:12px;background:var(--card2);border-radius:8px;overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;background:var(--acc);width:0}</style>
+<section id="loading" hidden>
+ <div class="card" style="text-align:center;margin-top:60px"><b>دا أحلّل المباراة…</b><div class="bar"><i id="prog"></i></div><div class="hint" id="progtx"></div><button id="cancel" style="margin-top:10px">إلغاء</button></div>
+</section>
+
+<style>
+.players{display:flex;gap:8px}.pl{flex:1;background:var(--card2);border-radius:12px;text-align:center;padding:8px;overflow:hidden}.pl b{font-size:26px;display:block}.pl span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:3px 4px;text-align:center}td.n{font-weight:800;font-size:17px;width:22%}td.l{text-align:start}
+.ic{display:inline-flex;width:22px;height:22px;border-radius:50%;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:12px;direction:ltr;vertical-align:middle;flex:none}
+#graph,#graph2{width:100%;height:70px;display:block;margin-top:8px;border-radius:8px;background:#45494f;cursor:pointer}
+</style>
+<section id="summary" hidden>
+ <div class="card"><b>تقرير المباراة</b><div class="hint" id="opening"></div>
+  <svg id="graph2" viewBox="0 0 400 70" preserveAspectRatio="none"></svg>
+  <div class="players" style="margin-top:10px" dir="ltr"><div class="pl"><span id="wn"></span><b id="wa"></b><span>الدقة · أبيض</span></div><div class="pl"><span id="bn"></span><b id="ba"></b><span>الدقة · أسود</span></div></div>
+  <table id="counts" dir="ltr"></table>
+  <button class="big" id="start">ابدأ المراجعة</button>
+  <button id="home1" style="width:100%;margin-top:8px">مباراة جديدة</button>
+  <button id="tolist" style="width:100%;margin-top:8px" onclick="games.length&&show('games')" hidden>قائمة مبارياتي</button>
+ </div>
+</section>
+
+<style>
+.wrap{display:flex;gap:6px;direction:ltr;margin-top:8px}
+#ebar{width:18px;background:#45494f;border-radius:5px;position:relative;overflow:hidden;flex:none}
+#efill{position:absolute;left:0;right:0;bottom:0;background:#f4f4f2;height:50%;transition:height .3s}
+#ebar.flip #efill{bottom:auto;top:0}
+#board{flex:1;aspect-ratio:1;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);position:relative;user-select:none;touch-action:manipulation;min-width:0}
+.sq{position:relative;background:var(--lt)}.sq.d{background:var(--dk)}
+.sq .hl{position:absolute;inset:0;opacity:.55}
+.p{position:absolute;inset:0;background-size:100% 100%}
+.sq.sel{box-shadow:inset 0 0 0 4px #f6d32d}
+.sq.tg::after{content:"";position:absolute;inset:36%;border-radius:50%;background:#0006}
+.co{position:absolute;font-size:9px;font-weight:700;color:#0008;left:2px;bottom:0;line-height:12px}.co.r{bottom:auto;top:0}
+.badge{position:absolute;top:-8px;right:-8px;z-index:5;box-shadow:0 1px 4px #000a;width:24px;height:24px}
+#arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+.name{font-size:13px;color:var(--mut);direction:ltr;text-align:left;padding-left:24px;min-height:20px}
+#coach{min-height:120px}
+.head{display:flex;gap:8px;align-items:center;font-weight:700;font-size:16px}.head em{margin-inline-start:auto;font-style:normal;background:var(--card2);padding:0 8px;border-radius:6px;direction:ltr;font-size:13px}
+.nav{display:flex;gap:6px;margin-top:8px;direction:ltr;position:sticky;bottom:0;background:var(--bg);padding:8px 0;z-index:10}.nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;background:none;font-weight:700;font-size:14px;color:#cfd2d6;padding:4px;touch-action:manipulation}.nav button:active{transform:translateY(3px) scale(.95);filter:brightness(1.35)}.nav #next{flex:2;background:var(--acc);color:#fff;font-size:19px;border-radius:12px;box-shadow:0 3px 0 #4d8030}
+#moves{max-height:170px;overflow:auto;direction:ltr;display:grid;grid-template-columns:36px 1fr 1fr;gap:3px;align-items:center}
+#moves button{background:none;text-align:left;padding:3px 6px;display:flex;gap:6px;align-items:center}#moves button.on{background:var(--card2)}#moves span{color:var(--mut)}
+</style>
+<section id="review" hidden>
+ <div class="row"><button id="home2">الرئيسية</button><button id="tosum">التقرير</button><button id="flip">⇅ اقلب</button><button id="snd">🔊</button></div>
+ <div class="name" id="ntop"></div>
+ <div class="wrap"><div id="ebar"><div id="efill"></div></div><div id="board"></div></div>
+ <div class="name" id="nbot"></div>
+ <div class="card" id="coach"></div>
+  <div id="rec" hidden class="row" style="margin-top:8px"><button id="undo">↶ تراجع</button><button id="done" style="background:var(--acc)">★ حلّل</button></div>
+ <svg id="graph" viewBox="0 0 400 70" preserveAspectRatio="none"></svg>
+ <div class="card" id="movecard"><div id="moves"></div></div>
+ <div class="nav" id="nav"><button id="fwd"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></svg><span>تقدّم</span></button><button id="prev"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg><span>رجوع</span></button><button id="next">التالي</button></div>
+</section>
+
+<script src="chess.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const CL={brilliant:['بريليانت','!!','#1baca6'],great:['نقلة رائعة','!','#5c8bb0'],best:['أفضل نقلة','★','#81a83a'],excellent:['ممتازة','👍','#7fae55'],good:['جيدة','✓','#77906f'],book:['نقلة كتاب','📖','#a88865'],forced:['إجبارية','□','#8b9198'],inaccuracy:['غير دقيقة','?!','#e8b531'],mistake:['خطأ','?','#e58f2a'],miss:['فرصة ضائعة','✕','#e0635a'],blunder:['بلندر','??','#c9302c']};
+const VAL={p:1,n:3,b:3,r:5,q:9,k:100},PN={p:'البيدق',n:'الحصان',b:'الفيل',r:'الرخ (القلعة)',q:'الوزير',k:'الملك'};
+const ic=(c,x='')=>`<i class="ic ${x}" style="background:${CL[c][2]};font-style:normal">${CL[c][1]}</i>`;
+const M=s=>`<bdi class="m" dir="ltr">${s}</bdi>`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let BOOK={};const bookReady=fetch('book.json').then(r=>r.json()).then(j=>BOOK=j).catch(()=>{});
+
+/* ---------- engine ---------- */
+let worker,listener=null,chain=Promise.resolve(),engineName='';
+function boot(file){return new Promise((ok,bad)=>{let w;try{w=new Worker(file)}catch(e){return bad(e)}
+ const t=setTimeout(()=>{w.terminate();bad('timeout')},25000);
+ w.onerror=e=>{e.preventDefault();clearTimeout(t);w.terminate();bad(e)};
+ w.onmessage=e=>{const l=String(e.data);if(l==='uciok'){w.postMessage('setoption name MultiPV value 2');w.postMessage('setoption name Hash value 32');w.postMessage('isready')}
+  else if(l==='readyok'){clearTimeout(t);w.onerror=null;w.onmessage=ev=>listener&&listener(String(ev.data));ok(w)}};
+ w.postMessage('uci')})}
+const engine=boot('sf.js').then(w=>{worker=w;engineName='Stockfish 17.1'}).catch(()=>boot('sfasm.js').then(w=>{worker=w;engineName='Stockfish 17.1 (الوضع البطيء)'}));
+engine.then(()=>$('eng').textContent='المحرك جاهز: '+engineName).catch(()=>$('eng').textContent='ما گدرت أشغّل المحرك على هذا الجهاز. جرّب متصفح أحدث.');
+function search(fen,nodes){const run=()=>new Promise(ok=>{const lines=[];const turn=fen.split(' ')[1]==='w'?1:-1;
+ listener=l=>{if(l.startsWith('info')&&l.includes(' pv ')&&!/bound/.test(l)){const k=+(l.match(/multipv (\d+)/)||[0,1])[1];const s=l.match(/score (cp|mate) (-?\d+)/);if(!s)return;
+    const v=+s[2];const o={pv:l.split(' pv ')[1].trim().split(' '),depth:+(l.match(/ depth (\d+)/)||[0,0])[1]};
+    if(s[1]==='cp')o.cp=v*turn;else{o.mate=v*turn;o.cp=(v>0?1:-1)*turn*(10000-Math.abs(v))}lines[k-1]=o}
+  else if(l.startsWith('bestmove')){listener=null;ok(lines)}};
+ worker.postMessage('position fen '+fen);worker.postMessage('go nodes '+nodes)});
+ const p=chain.then(()=>engine).then(run);chain=p.catch(()=>{});return p}
+async function evalPos(fen,nodes){const g=new Chess(fen);
+ if(g.in_checkmate()){const w=g.turn()==='b'?1:-1;return{lines:[{cp:w*10000,mate:0,pv:[]}],over:'mate'}}
+ if(g.in_stalemate()||g.insufficient_material())return{lines:[{cp:0,pv:[]}],over:'draw'};
+ return{lines:await search(fen,nodes)}}
+
+/* ---------- classification ---------- */
+const win=cp=>100/(1+Math.exp(-0.00368208*Math.max(-1500,Math.min(1500,cp))));
+const uci=m=>m.from+m.to+(m.promotion||'');
+const mv=(g,u)=>g.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
+function see(g,sq){const c=g.moves({verbose:true}).filter(m=>m.to===sq&&m.captured);if(!c.length)return 0;
+ c.sort((a,b)=>VAL[a.piece]-VAL[b.piece]);g.move(c[0]);const v=VAL[c[0].captured]-see(g,sq);g.undo();return Math.max(0,v)}
+function flipTurn(fen){const f=fen.split(' ');f[1]=f[1]==='w'?'b':'w';f[3]='-';return f.join(' ')}
+function sacrifice(fen,m){const g=new Chess(fen);g.move(m);const was=new Chess(flipTurn(fen));let best=null;
+ for(const sq of g.SQUARES){const p=g.get(sq);if(!p||p.color!==m.color||p.type==='p'||p.type==='k')continue;
+  const loss=see(g,sq)-(m.captured?VAL[m.captured]:0);
+  if(loss>=2&&(sq===m.to||see(was,sq)===0)&&(!best||VAL[p.type]>VAL[best]))best=p.type}
+ return best}
+function san(fen,pv,n){const g=new Chess(fen),o=[];for(const u of pv.slice(0,n)){const m=mv(g,u);if(!m)break;o.push(m.san)}return o}
+function classify(fen,m,before,after,ctx){
+ const s=m.color==='w'?1:-1,b=before.lines[0],a=after.lines[0],b2=before.lines[1];
+ const played=uci(m),isBest=b.pv[0]===played;
+ const wb=win(s*b.cp),wa=after.over==='mate'?100:win(s*a.cp),w2=b2?win(s*b2.cp):null;
+ let loss=isBest?0:Math.max(0,wb-wa)/100;
+ const g=new Chess(fen);const legal=g.moves().length;g.move(m);
+ let c=isBest||loss<=.002?'best':loss<=.02?'excellent':loss<=.05?'good':loss<=.10?'inaccuracy':loss<=.20?'mistake':'blunder';
+ let sac=null;
+ const missedMate=b.mate&&s*b.mate>0&&!(after.over==='mate'||(a.mate&&s*a.mate>0));
+ if(ctx.book)c='book';
+ else if(legal===1)c='forced';
+ else{
+  if(loss>=.05&&wa>=45&&(ctx.prevLoss>=.10||missedMate))c='miss';
+  if(missedMate&&['best','excellent','good'].includes(c)&&wa>=45)c='miss';
+  if(loss<=.02&&wa>=45&&!m.promotion&&after.over!=='draw'&&(w2===null||w2<97)){sac=sacrifice(fen,m);if(sac)c='brilliant'}
+  if(!sac&&isBest&&w2!==null&&wb-w2>=15&&wa>=35){
+   const recap=ctx.prev&&ctx.prev.captured&&ctx.prev.to===m.to;
+   const free=m.captured&&see(new Chess(fen),m.to)>=2;
+   if(!recap&&!free)c='great'}
+ }
+ /* explanation */
+ const why=[];const bs=b.pv.length?san(fen,[b.pv[0]],1)[0]:null;
+ if(c==='brilliant')why.push(`تضحية حقيقية بـ${PN[sac]}! تبين خسارة مادة، بس المحرك يأكد إنها قوية.`);
+ else if(c==='great')why.push('چانت تقريباً النقلة الوحيدة اللي تحافظ على وضعك، ولگيتها.');
+ else if(c==='book')why.push('نقلة نظرية معروفة بالافتتاحيات.');
+ else if(c==='forced')why.push('ما چان عندك غير هاي النقلة قانونياً.');
+ else if(after.over==='mate')why.push('كش مات! 🏆');
+ else if(c==='best')why.push('هاي أقوى نقلة حسب المحرك.');
+ else if(c==='excellent')why.push('قريبة كلش من أفضل نقلة.');
+ else if(c==='good')why.push('نقلة معقولة، بس أكو أحسن منها.');
+ if(['inaccuracy','mistake','blunder','miss'].includes(c)){
+  if(a.mate&&s*a.mate<0)why.push(`تسمح للخصم بمات خلال ${Math.abs(a.mate)}.`);
+  else if(a.pv.length){const h=new Chess(g.fen());const r=mv(h,a.pv[0]);if(r&&r.captured&&see(new Chess(g.fen()),r.to)>=2)why.push(`الخصم يگدر ياخذ ${PN[r.captured]} بـ ${M(r.san)}.`)}
+  if(missedMate)why.push(`ضيّعت مات خلال ${Math.abs(b.mate)}.`);
+  else{const h=new Chess(fen);const r=b.pv[0]&&mv(h,b.pv[0]);if(r&&r.captured&&see(new Chess(fen),r.to)>=2)why.push(`چانت أكو فرصة تاخذ ${PN[r.captured]}.`)}
+  if(!why.length)why.push(c==='miss'?'الخصم غلط وما استغليت الغلطة.':'هاي النقلة تضعّف وضعك.');
+ }
+ return{c,loss,why:why.join(' '),best:bs,line:san(fen,b.pv,5),bestUci:b.pv[0],
+  acc:['book','forced'].includes(c)?100:Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*loss*100)-3.1669))}
+}
+
+/* ---------- PGN ---------- */
+function parsePGN(text){
+ const head={};text.replace(/\[(\w+)\s+"([^"]*)"\]/g,(_,k,v)=>head[k]=v);
+ let t=text.replace(/\{[^}]*\}/g,' ').replace(/^\s*\[.*\]\s*$/gm,' ').replace(/;[^\n]*/g,' ');
+ let p;do{p=t;t=t.replace(/\([^()]*\)/g,' ')}while(p!==t);
+ t=t.replace(/\$\d+/g,' ').replace(/\d+\s*\.(\.\.)?/g,' ').replace(/(1-0|0-1|1\/2-1\/2|\*)/g,' ').replace(/0-0-0/g,'O-O-O').replace(/0-0/g,'O-O');
+ const g=head.FEN?new Chess(head.FEN):new Chess();const start=g.fen(),moves=[];
+ for(const tok of t.split(/\s+/).filter(Boolean)){const clean=tok.replace(/[!?]+$/,'');if(!clean)continue;
+  const m=g.move(clean,{sloppy:true});if(!m)throw new Error(`ما فهمت النقلة "${tok}" (بعد ${moves.length} نقلة). تأكد من النص.`);moves.push(m)}
+ if(!moves.length)throw new Error('ماكو نقلات. الصق PGN المباراة.');
+ return{head,start,moves}
+}
+
+/* ---------- state ---------- */
+let G=null,ply=0,flipped=false,sel=null,vari=null,retry=false,recording=false,sound=true,job=0;
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+function show(id){for(const s of ['home','games','loading','summary','review'])$(s).hidden=s!==id;scrollTo(0,0)}
+
+async function analyze(text){
+ $('err').textContent='';let P;try{P=parsePGN(text)}catch(e){show('home');$('err').textContent=e.message;return}
+ const my=++job,nodes=+$('speed').value;show('loading');$('prog').style.width='0';$('progtx').textContent='جاري تجهيز المحرك…';
+ try{await engine;await bookReady;worker.postMessage('ucinewgame');
+  const fens=[P.start];const g=new Chess(P.start);for(const m of P.moves){g.move(m);fens.push(g.fen())}
+  const evs=[];const t0=Date.now();
+  for(let i=0;i<fens.length;i++){evs.push(await evalPos(fens[i],nodes));if(my!==job)return;
+   $('prog').style.width=100*(i+1)/fens.length+'%';
+   const left=Math.round((Date.now()-t0)/(i+1)*(fens.length-i-1)/1000);
+   $('progtx').textContent=`الوضعية ${i+1} من ${fens.length} · باقي تقريباً ${left} ثانية`}
+  G={...P,fens,evs,nodes,res:[],opening:''};
+  let inBook=P.start===new Chess().fen(),prevLoss=0;
+  P.moves.forEach((m,i)=>{const key=fens[i+1].split(' ').slice(0,3).join(' ');if(inBook&&!(key in BOOK))inBook=false;if(inBook&&BOOK[key])G.opening=BOOK[key];
+   const r=classify(fens[i],m,evs[i],evs[i+1],{book:inBook,prev:P.moves[i-1],prevLoss});prevLoss=r.loss;G.res.push(r)});
+  store.set('pgn',text);$('last').hidden=false;summary();
+ }catch(e){console.error(e);show('home');$('err').textContent='صار خطأ بالتحليل. جرّب مرة ثانية أو قوة أقل.'}
+}
+function accuracy(color){const a=G.res.filter((r,i)=>G.moves[i].color===color).map(r=>r.acc);if(!a.length)return'—';
+ const mean=a.reduce((x,y)=>x+y,0)/a.length,harm=a.length/a.reduce((x,y)=>x+1/Math.max(y,1),0);return((mean+harm)/2).toFixed(1)}
+function summary(){
+ recording=false;show('summary');$('tolist').hidden=!games.length;
+ $('wn').textContent=(G.head.White||'White')+(G.head.WhiteElo?` (${G.head.WhiteElo})`:'');
+ $('bn').textContent=(G.head.Black||'Black')+(G.head.BlackElo?` (${G.head.BlackElo})`:'');
+ $('wa').textContent=accuracy('w');$('ba').textContent=accuracy('b');
+ $('opening').textContent=G.opening?'الافتتاحية: '+G.opening:'';
+ $('counts').innerHTML=Object.keys(CL).map(k=>{const n=c=>G.res.filter((r,i)=>r.c===k&&G.moves[i].color===c).length;
+  return`<tr><td class="n" style="color:${CL[k][2]}">${n('w')}</td><td>${ic(k)}</td><td class="l" style="text-align:center" dir="rtl">${CL[k][0]}</td><td class="n" style="color:${CL[k][2]}">${n('b')}</td></tr>`}).join('');
+ graph($('graph2'),-1);
+}
+function graph(svg,cur){const n=G.evs.length,x=i=>n>1?i*400/(n-1):0,y=i=>70-win(G.evs[i].lines[0].cp)*.7;
+ let d='M0 70';for(let i=0;i<n;i++)d+=`L${x(i)} ${y(i)}`;d+='L400 70Z';
+ let h=`<path d="${d}" fill="#f1f1ee"/><line x1="0" x2="400" y1="35" y2="35" stroke="#888" stroke-width=".7"/>`;
+ G.res.forEach((r,i)=>{if(['brilliant','great','blunder','mistake','miss'].includes(r.c))h+=`<path d="M${x(i+1)} ${y(i+1)}h.01" stroke="${CL[r.c][2]}" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`});
+ if(cur>=0)h+=`<line x1="${x(cur)}" x2="${x(cur)}" y1="0" y2="70" stroke="#f6a623" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+ svg.innerHTML=h;svg.onclick=e=>{const b=svg.getBoundingClientRect();const i=Math.round((e.clientX-b.left)/b.width*(n-1));if($('review').hidden)openReview();go(i)}}
+
+/* ---------- board ---------- */
+const curFen=()=>vari?vari.fen:retry?G.fens[ply-1]:G.fens[ply];
+function draw(){
+ const fen=curFen(),g=new Chess(fen),B=$('board');
+ let last=null,res=null,ev=G.evs[ply];
+ if(vari){last=vari.move;res=vari.res;ev=vari.ev}else if(!retry&&ply){last=G.moves[ply-1];res=G.res[ply-1]}else if(retry)ev=G.evs[ply-1];
+ const targets=sel?g.moves({square:sel,verbose:true}).map(m=>m.to):[];
+ let h='';
+ for(let r=0;r<8;r++)for(let f=0;f<8;f++){const file=flipped?7-f:f,rank=flipped?r+1:8-r,sq='abcdefgh'[file]+rank,p=g.get(sq);
+  const hl=last&&(sq===last.from||sq===last.to);
+  h+=`<div class="sq ${(file+rank)%2?'d':''} ${sel===sq?'sel':''} ${targets.includes(sq)?'tg':''}" data-s="${sq}">`+
+   (hl?`<div class="hl" style="background:${res?CL[res.c][2]:'#f6e04a'}"></div>`:'')+
+   (p?`<div class="p ${p.color}${p.type.toUpperCase()}"></div>`:'')+
+   (f===0?`<span class="co r">${rank}</span>`:'')+(r===7?`<span class="co">${'abcdefgh'[file]}</span>`:'')+
+   (res&&last&&sq===last.to?ic(res.c,'badge'):'')+`</div>`}
+ /* best-move arrow */
+ if(res&&res.bestUci&&!['best','brilliant','great','book','forced'].includes(res.c)){
+  const pt=s=>{let f='abcdefgh'.indexOf(s[0]),r=8-+s[1];if(flipped){f=7-f;r=7-r}return[f+.5,r+.5]};
+  const[a,b]=pt(res.bestUci.slice(0,2)),[c,d]=pt(res.bestUci.slice(2,4)),an=Math.atan2(d-b,c-a),P=(x,y)=>`${x},${y}`;
+  const ex=c-Math.cos(an)*.4,ey=d-Math.sin(an)*.4;
+  h+=`<svg id="arrow" viewBox="0 0 8 8"><g opacity=".8" fill="#81a83a" stroke="#81a83a"><line x1="${a}" y1="${b}" x2="${ex}" y2="${ey}" stroke-width=".17"/><polygon stroke="none" points="${P(c,d)} ${P(ex-Math.sin(an)*.26,ey+Math.cos(an)*.26)} ${P(ex+Math.sin(an)*.26,ey-Math.cos(an)*.26)}"/></g></svg>`}
+ B.innerHTML=h;
+ $('ebar').hidden=recording;$('ebar').classList.toggle('flip',flipped);
+ if(!recording&&ev){const l=ev.lines[0];$('efill').style.height=win(l.cp)+'%'}
+ const names=[G.head.Black||'الأسود',G.head.White||'الأبيض'];if(flipped)names.reverse();
+ $('ntop').textContent=names[0];$('nbot').textContent=names[1];
+}
+const evText=ev=>{const l=ev.lines[0];if(ev.over==='mate')return l.cp>0?'1-0':'0-1';if(l.mate!==undefined)return(l.mate>0?'+':'-')+'M'+Math.abs(l.mate);return(l.cp>0?'+':'')+(l.cp/100).toFixed(2)};
+function coach(){
+ const C=$('coach');
+ if(recording){C.innerHTML=`<b>سجّل المباراة</b><div>اضغط على القطعة وبعدين على المربع. عدد النقلات: ${G.moves.length}</div>`;return}
+ if(retry){C.innerHTML=`<div class="head">🎯 جرّب تلگى نقلة أحسن</div><div>انقل على الرقعة.</div><button id="stop">رجوع</button>`;$('stop').onclick=()=>go(ply);return}
+ const r=vari?vari.res:ply?G.res[ply-1]:null,m=vari?vari.move:ply?G.moves[ply-1]:null,ev=vari?vari.ev:G.evs[ply];
+ if(!r){C.innerHTML=`<div class="head">بداية المباراة<em>${evText(ev)}</em></div><div>اضغط «التالي» للمراجعة نقلة نقلة، أو حرّك أي قطعة حتى تجرّب.</div>`;return}
+ const bad=!['best','brilliant','great','book','forced'].includes(r.c);
+ C.innerHTML=`<div class="head">${ic(r.c)}<span>${M(m.san)} ${CL[r.c][0]}</span><em>${evText(ev)}</em></div><div>${r.why}</div>`+
+  (bad&&r.best?`<div>الأفضل: ${M(r.best)}</div><div style="color:var(--mut);font-size:13px">الخط: ${M(r.line.join(' '))}</div>`:'')+
+  `<div class="row" style="margin-top:6px">${vari?'<button id="back">↩ رجوع للمباراة</button>':bad?'<button id="again">🎯 جرّب مرة ثانية</button>':''}</div>`;
+ if($('back'))$('back').onclick=()=>go(ply);
+ if($('again'))$('again').onclick=()=>{retry=true;sel=null;draw();coach()};
+}
+function moveList(){
+ let h='';const off=G.start.split(' ')[1]==='b'?1:0,first=+G.start.split(' ')[5]||1;
+ for(let i=-off;i<G.moves.length;i+=2){h+=`<span>${first+(i+off)/2}.</span>`;
+  for(const j of[i,i+1]){const m=G.moves[j];h+=j<0||!m?'<b></b>':`<button data-p="${j+1}" class="${j+1===ply?'on':''}">${recording?'':ic(G.res[j].c)}${m.san}</button>`}}
+ $('moves').innerHTML=h;
+ const on=$('moves').querySelector('.on');if(on){const box=$('moves');box.scrollTop+=on.getBoundingClientRect().top-box.getBoundingClientRect().top-box.clientHeight/2}
+}
+function refresh(){draw();coach();moveList();if(!recording)graph($('graph'),ply)}
+function go(i){vari=null;retry=false;sel=null;ply=Math.max(0,Math.min(G.moves.length,i));refresh()}
+function slide(from,to){const at=q=>{let f='abcdefgh'.indexOf(q[0]),r=8-+q[1];return flipped?[7-f,7-r]:[f,r]};
+ const el=$('board').querySelector(`[data-s="${to}"] .p`);if(!el||!el.animate)return;const a=at(from),b=at(to);el.style.zIndex=6;
+ el.animate([{transform:`translate(${(a[0]-b[0])*100}%,${(a[1]-b[1])*100}%)`},{transform:'translate(0,0)'}],{duration:200,easing:'ease-out'})}
+function animate(m,back){const pair=(a,b)=>back?slide(b,a):slide(a,b);pair(m.from,m.to);
+ if(m.flags.includes('k'))pair('h'+m.from[1],'f'+m.from[1]);if(m.flags.includes('q'))pair('a'+m.from[1],'d'+m.from[1])}
+function seeBoard(){const r=$('board').getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)$('board').scrollIntoView({block:'start'})}
+function step(){if(ply>=G.moves.length){$('coach').innerHTML='<div class="head">خلصت المباراة</div><div>ماكو نقلات بعد. اضغط «التقرير» أو «رجوع».</div>';return}
+ go(ply+1);seeBoard();animate(G.moves[ply-1]);beep(G.moves[ply-1])}
+function back(){if(vari||retry)return go(ply);if(!ply)return;const m=G.moves[ply-1];go(ply-1);seeBoard();animate(m,true)}
+let ac;function beep(m){if(!sound)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),v=ac.createGain();o.type='triangle';o.frequency.value=m.san.includes('+')||m.san.includes('#')?620:m.captured?180:320;v.gain.setValueAtTime(.25,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.11);o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+.12)}catch(e){}}
+function mode(){for(const id of['nav','graph','tosum'])$(id).style.display=recording?'none':'';$('rec').hidden=!recording}
+function openReview(){recording=false;mode();show('review');refresh()}
+
+let busy=false;
+async function userMove(from,to){
+ const fen=curFen(),g=new Chess(fen);
+ const opts=g.moves({verbose:true}).filter(m=>m.from===from&&m.to===to);if(!opts.length)return false;
+ let prom;if(opts[0].promotion)prom=await askPromo();
+ const m=g.move({from,to,promotion:prom});sel=null;beep(m);
+ if(recording){G.moves.push(m);G.fens.push(g.fen());ply=G.moves.length;refresh();return true}
+ const base=vari?{ev:vari.ev,prev:vari.move,loss:vari.res.loss}:retry?{ev:G.evs[ply-1],prev:G.moves[ply-2],loss:ply>1?G.res[ply-2].loss:0}:{ev:G.evs[ply],prev:G.moves[ply-1],loss:ply?G.res[ply-1].loss:0};
+ if(base.ev.over)return true;
+ const pending={fen:g.fen(),move:m,res:null,ev:base.ev};vari=pending;retry=false;busy=true;draw();$('coach').innerHTML='<div class="head">دا أحسب…</div>';
+ let after;try{after=await evalPos(g.fen(),G.nodes)}finally{busy=false}
+ if(vari!==pending)return true;
+ const res=classify(fen,m,base.ev,after,{book:false,prev:base.prev,prevLoss:base.loss});
+ vari={fen:g.fen(),move:m,res,ev:after};draw();coach();return true
+}
+function askPromo(){return new Promise(ok=>{$('coach').innerHTML='<b>الترقية إلى:</b><div class="row">'+[['q','وزير'],['r','رخ'],['b','فيل'],['n','حصان']].map(([k,n])=>`<button data-k="${k}">${n}</button>`).join('')+'</div>';
+ $('coach').querySelectorAll('button').forEach(b=>b.onclick=()=>ok(b.dataset.k))})}
+$('board').onclick=async e=>{const d=e.target.closest('[data-s]');if(!d||busy)return;const s=d.dataset.s;
+ if(sel&&sel!==s&&await userMove(sel,s))return;
+ const g=new Chess(curFen()),p=g.get(s);sel=p&&p.color===g.turn()&&sel!==s?s:null;draw()};
+$('moves').onclick=e=>{const b=e.target.closest('button');if(b&&!recording){go(+b.dataset.p)}};
+$('go').onclick=()=>{const t=$('pgn').value;if(!(split(t).length>1&&loadGames(t)))analyze(t)};
+$('sample').onclick=()=>{$('pgn').value=`[White "Paul Morphy"]\n[Black "Duke & Count"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;analyze($('pgn').value)};
+const tag=(t,k)=>(t.match(new RegExp('\\['+k+' "([^"]*)"'))||[])[1]||'';
+const split=t=>t.split(/(?=^\[Event )/m).filter(x=>x.trim());
+let games=[],shown=0;
+function loadGames(text){const all=split(text).filter(t=>!tag(t,'Variant')&&/\d\./.test(t));if(!all.length)return false;
+ games=all.reverse();shown=0;$('glist').innerHTML='';$('gcount').textContent=`${games.length} مباراة · الأحدث أولاً. اختار وحدة:`;$('mylist').hidden=false;more();show('games');return true}
+function more(){const me=$('user').value.trim().toLowerCase();
+ for(const t of games.slice(shown,shown+30)){const w=tag(t,'White'),b=tag(t,'Black'),r=tag(t,'Result'),mine=w.toLowerCase()===me?'w':b.toLowerCase()===me?'b':'';
+  const won=(r==='1-0'&&mine==='w')||(r==='0-1'&&mine==='b'),lost=(r==='1-0'&&mine==='b')||(r==='0-1'&&mine==='w');
+  const tc=tag(t,'TimeControl'),mins=/^\d+(\+\d+)?$/.test(tc)?tc.replace(/^\d+/,n=>+(n/60).toFixed(1))+' د':'';
+  const d=document.createElement('button');d.style.borderColor=won?'#6fae4a':lost?'#c9302c':'#888';
+  d.innerHTML=`<bdi dir="ltr">${esc(w)} (${esc(tag(t,'WhiteElo'))}) – ${esc(b)} (${esc(tag(t,'BlackElo'))})</bdi><div class="hint">${mine?(won?'فوز':lost?'خسارة':'تعادل'):esc(r)} · <bdi>${esc(tag(t,'Date'))}</bdi> · ${esc(mins)}</div>`;
+  d.onclick=()=>{flipped=mine==='b';$('pgn').value=t.trim();analyze(t)};$('glist').append(d)}
+ shown=Math.min(games.length,shown+30);$('more').hidden=shown>=games.length}
+$('more').onclick=more;$('mylist').onclick=()=>show('games');$('home3').onclick=()=>show('home');
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();e.target.value='';$('err').textContent='';
+ if(split(t).length>1){if(!loadGames(t))$('err').textContent='ما لگيت مباريات عادية بالملف.'}else{$('pgn').value=t;$('err').textContent='';analyze(t)}};
+function links(){const u=$('user').value.trim().toLowerCase(),ok=/^[a-z0-9_-]{2,30}$/.test(u);$('links').hidden=!ok;if(!ok)return;store.set('user',u);
+ const n=new Date();for(const i of[0,1]){const d=new Date(n.getFullYear(),n.getMonth()-i,1);const h=`https://api.chess.com/pub/player/${u}/games/${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/pgn`;$('l'+i).href=h;if(!i)$('url').textContent=h}}
+$('fetch').onclick=async()=>{const u=$('user').value.trim().toLowerCase(),F=$('ferr');if(!/^[a-z0-9_-]{2,30}$/.test(u)){F.textContent='اكتب اسم الحساب بالإنكليزي.';return}
+ store.set('user',u);F.textContent='دا أجيب المباريات…';$('fetch').disabled=true;
+ try{const r=await fetch(`https://api.chess.com/pub/player/${u}/games/archives`);if(!r.ok)throw r.status;
+  let list=[];for(const a of (await r.json()).archives.reverse().slice(0,6)){const m=await fetch(a);if(!m.ok)throw m.status;
+   list=(await m.json()).games.filter(g=>g.rules==='chess'&&g.pgn).map(g=>g.pgn.trim()+'\n\n').concat(list);if(list.length>=30)break}
+  F.textContent=loadGames(list.join(''))?'':'ما لگيت مباريات.'}
+ catch(e){F.textContent=e===404?'ما لگيت هذا الحساب.':'ما گدرت أتصل بـchess.com. جرّب بعد شوية.'}
+ $('fetch').disabled=false};
+$('user').oninput=links;$('user').value=store.get('user')||'';links();
+$('manual').onclick=()=>{const g=new Chess();G={head:{},start:g.fen(),fens:[g.fen()],moves:[],res:[],evs:[]};ply=0;vari=null;retry=false;sel=null;recording=true;mode();show('review');refresh()};
+$('undo').onclick=()=>{if(G.moves.length){G.moves.pop();G.fens.pop();ply=G.moves.length;sel=null;refresh()}};
+$('done').onclick=()=>{if(!G.moves.length)return;const t=G.moves.map((m,i)=>(i%2?'':(i/2+1)+'. ')+m.san).join(' ');$('pgn').value=t;analyze(t)};
+$('cancel').onclick=()=>{job++;worker&&worker.postMessage('stop');show('home')};
+$('start').onclick=()=>{ply=0;vari=null;retry=false;openReview()};
+$('home1').onclick=$('home2').onclick=()=>{show('home')};
+$('tosum').onclick=()=>{summary()};
+$('flip').onclick=()=>{flipped=!flipped;draw()};
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'🔊':'🔇'};
+$('prev').onclick=back;$('next').onclick=$('fwd').onclick=step;
+addEventListener('keydown',e=>{if($('review').hidden||recording)return;if(e.key==='ArrowRight'){step()}if(e.key==='ArrowLeft'){go(ply-1)}});
+const saved=store.get('pgn');if(saved){$('pgn').value=saved;$('last').hidden=false}
+$('last').onclick=()=>analyze(store.get('pgn'));
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
